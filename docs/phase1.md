@@ -72,8 +72,8 @@ pkg/classpath/
 
 ## 任务清单
 
-- [ ] 完善 `ConstantPool` 中各类型的 `String()` 方法，便于调试打印
-- [ ] 在 `cmd/gojvm/main.go` 中集成类路径 + classfile 解析，打印类结构
+- [x] 完善 `ConstantPool` 中各类型的 `String()` 方法，便于调试打印
+- [x] 在 `cmd/gojvm/main.go` 中集成类路径 + classfile 解析，打印类结构
 - [ ] 添加 access_flags 解码（`public`, `final`, `abstract` 等）
 - [ ] 编写单元测试：用 `javac HelloWorld.java` 生成的 `.class` 验证解析结果
 - [ ] 可选：实现 `javap -verbose` 风格的输出格式

@@ -1,9 +1,86 @@
 package classfile
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // ConstantPool 是常量池，索引从 1 开始（索引 0 无效）。
 type ConstantPool []ConstantInfo
+
+// String 返回 javap 风格的常量池文本。
+func (cp ConstantPool) String() string {
+	var b strings.Builder
+	fmt.Fprintln(&b, "Constant pool:")
+	for i := 1; i < len(cp); i++ {
+		c := cp[i]
+		if c == nil {
+			continue // long/double 占位
+		}
+		switch v := c.(type) {
+		case *ConstantUtf8Info:
+			fmt.Fprintf(&b, "  #%d = %-18s %s\n", i, "Utf8", v.str)
+		case *ConstantIntegerInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s %d\n", i, "Integer", v.Val)
+		case *ConstantFloatInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s %f\n", i, "Float", v.Val)
+		case *ConstantLongInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s %d\n", i, "Long", v.Val)
+		case *ConstantDoubleInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s %f\n", i, "Double", v.Val)
+		case *ConstantStringInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s %-14s // %s\n", i, "String",
+				fmt.Sprintf("#%d", v.Index),
+				cp.getUtf8(v.Index))
+		case *ConstantClassInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s %-14s // %s\n", i, "Class",
+				fmt.Sprintf("#%d", v.NameIndex),
+				cp.getUtf8(v.NameIndex))
+		case *ConstantMemberrefInfo:
+			var typeName string
+			switch v.tag {
+			case ConstTagFieldref:
+				typeName = "Fieldref"
+			case ConstTagMethodref:
+				typeName = "Methodref"
+			case ConstTagInterfaceMethodref:
+				typeName = "InterfaceMethodref"
+			default:
+				typeName = "Memberref"
+			}
+			class := cp.getClassName(v.ClassIndex)
+			name, desc := cp.getNameAndType(v.NameAndTypeIndex)
+			fmt.Fprintf(&b, "  #%d = %-18s %-14s // %s.%s:%s\n", i, typeName,
+				fmt.Sprintf("#%d.#%d", v.ClassIndex, v.NameAndTypeIndex),
+				class, javapName(name), desc)
+		case *ConstantNameAndTypeInfo:
+			name := cp.getUtf8(v.NameIndex)
+			desc := cp.getUtf8(v.DescriptorIndex)
+			fmt.Fprintf(&b, "  #%d = %-18s %-14s // %s:%s\n", i, "NameAndType",
+				fmt.Sprintf("#%d:#%d", v.NameIndex, v.DescriptorIndex),
+				javapName(name), desc)
+		case *ConstantMethodHandleInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s %d:%d\n", i, "MethodHandle",
+				v.ReferenceKind, v.ReferenceIndex)
+		case *ConstantMethodTypeInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s #%d\n", i, "MethodType", v.DescriptorIndex)
+		case *ConstantInvokeDynamicInfo:
+			fmt.Fprintf(&b, "  #%d = %-18s %d:%d\n", i, "InvokeDynamic",
+				v.BootstrapMethodAttrIndex, v.NameAndTypeIndex)
+		}
+	}
+	return b.String()
+}
+
+// javapName 对包含非标准标识符字符的名称加引号（如 <init>）。
+func javapName(name string) string {
+	for _, c := range name {
+		if c == '<' || c == '>' || c == '-' || c == ' ' {
+			return fmt.Sprintf("%q", name)
+		}
+	}
+	return name
+}
 
 func readConstantPool(reader *ClassReader) ConstantPool {
 	cpCount := int(reader.readUint16())
@@ -94,11 +171,11 @@ func newConstantInfo(tag uint8, cp ConstantPool) ConstantInfo {
 	case ConstTagClass:
 		return &ConstantClassInfo{cp: cp}
 	case ConstTagFieldref:
-		return &ConstantMemberrefInfo{cp: cp}
+		return &ConstantMemberrefInfo{cp: cp, tag: tag}
 	case ConstTagMethodref:
-		return &ConstantMemberrefInfo{cp: cp}
+		return &ConstantMemberrefInfo{cp: cp, tag: tag}
 	case ConstTagInterfaceMethodref:
-		return &ConstantMemberrefInfo{cp: cp}
+		return &ConstantMemberrefInfo{cp: cp, tag: tag}
 	case ConstTagNameAndType:
 		return &ConstantNameAndTypeInfo{}
 	case ConstTagMethodHandle:
@@ -112,7 +189,7 @@ func newConstantInfo(tag uint8, cp ConstantPool) ConstantInfo {
 	}
 }
 
-// --- 各类常量类型定义（占位，Phase 1 逐步实现细节）---
+// --- 各类常量类型定义 ---
 
 type ConstantIntegerInfo struct{ Val int32 }
 type ConstantFloatInfo struct{ Val float32 }
@@ -120,28 +197,36 @@ type ConstantLongInfo struct{ Val int64 }
 type ConstantDoubleInfo struct{ Val float64 }
 
 type ConstantUtf8Info struct{ str string }
+
 type ConstantStringInfo struct {
 	cp    ConstantPool
 	Index uint16
 }
+
 type ConstantClassInfo struct {
 	cp        ConstantPool
 	NameIndex uint16
 }
+
 type ConstantMemberrefInfo struct {
 	cp               ConstantPool
+	tag              uint8 // 原始 tag：Fieldref / Methodref / InterfaceMethodref
 	ClassIndex       uint16
 	NameAndTypeIndex uint16
 }
+
 type ConstantNameAndTypeInfo struct {
 	NameIndex       uint16
 	DescriptorIndex uint16
 }
+
 type ConstantMethodHandleInfo struct {
 	ReferenceKind  uint8
 	ReferenceIndex uint16
 }
+
 type ConstantMethodTypeInfo struct{ DescriptorIndex uint16 }
+
 type ConstantInvokeDynamicInfo struct {
 	BootstrapMethodAttrIndex uint16
 	NameAndTypeIndex         uint16
